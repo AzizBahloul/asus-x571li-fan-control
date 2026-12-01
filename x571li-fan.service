@@ -1,0 +1,11 @@
+[Unit]
+Description=ASUS VivoBook X571LI fan control
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/sbin/modprobe x571li_fan
+ExecStart=/sbin/modprobe x571li_boost
+
+[Install]
+WantedBy=multi-user.target

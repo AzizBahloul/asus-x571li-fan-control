@@ -1,0 +1,116 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Monitor both fans, switch cooling profiles, or start a timed full-speed boost."""
+import argparse
+import errno
+import sys
+from pathlib import Path
+
+DMI = Path("/sys/class/dmi/id")
+PROFILE = Path("/sys/devices/platform/x571li-fan/profile")
+COUNTS = PROFILE.with_name("tachometer_counts")
+BOOST = Path("/sys/devices/platform/x571li-boost/boost_seconds")
+FAN_MODE = BOOST.with_name("fan_mode")
+EC = Path("/sys/kernel/debug/ec/ec0/io")
+THERMAL = Path("/sys/class/thermal")
+DEFAULT_BOOST_SECONDS = 45
+MAX_BOOST_SECONDS = 120
+
+
+def check_model():
+    for field, expected in (
+        ("sys_vendor", "ASUSTeK COMPUTER INC."),
+        ("board_name", "X571LI"),
+        ("bios_version", "X571LI.311"),
+    ):
+        if (DMI / field).read_text().strip() != expected:
+            raise ValueError("This tool supports the ASUS X571LI with BIOS 311.")
+
+
+def show_status():
+    if PROFILE.exists():
+        print(f"Cooling profile: {PROFILE.read_text().strip()}")
+    else:
+        print("Cooling profile control: driver unavailable")
+
+    try:
+        remaining = int(BOOST.read_text())
+        fan_mode = FAN_MODE.read_text().strip() if FAN_MODE.exists() else "auto"
+        if remaining:
+            print(f"Fan control: full-speed boost ({remaining} s left)")
+        else:
+            print(f"Fan control: {'automatic' if fan_mode == 'auto' else fan_mode}")
+    except FileNotFoundError:
+        print("Fan boost: driver unavailable")
+    except OSError as error:
+        if error.errno != errno.EAGAIN:
+            raise
+        print("Fan control: restoring automatic mode")
+
+    for zone in THERMAL.glob("thermal_zone*"):
+        if (zone / "type").read_text().strip() == "x86_pkg_temp":
+            package = int((zone / "temp").read_text())
+            print(f"CPU package: {package / 1000:.1f} °C")
+            break
+
+    if COUNTS.exists():
+        first, second = map(int, COUNTS.read_text().split())
+        print(f"Fan tachometer counts (lower means faster): {first}, {second}")
+        return
+
+    try:
+        with EC.open("rb", buffering=0) as data:
+            data.seek(0x66)
+            fans = data.read(4)
+    except PermissionError:
+        print("Fan tachometers: run status with sudo to read both fans")
+        return
+    except FileNotFoundError:
+        print("Fan tachometers: read-only ec_sys is unavailable")
+        return
+    if len(fans) != 4:
+        raise OSError("The embedded controller returned an incomplete reading.")
+    first = int.from_bytes(fans[:2], "little")
+    second = int.from_bytes(fans[2:], "little")
+    print(f"Fan tachometer counts (lower means faster): {first}, {second}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs="?", default="status",
+                        choices=("status", "boost", "auto", "standard", "performance"))
+    parser.add_argument("seconds", nargs="?", type=int, help="boost duration (1 to 120 seconds)")
+    args = parser.parse_args()
+    if args.seconds is not None and args.command != "boost":
+        parser.error("a duration is only used with boost")
+    if args.command == "boost":
+        if args.seconds is None:
+            args.seconds = DEFAULT_BOOST_SECONDS
+        if not 1 <= args.seconds <= MAX_BOOST_SECONDS:
+            parser.error("boost duration must be between 1 and 120 seconds")
+    try:
+        check_model()
+        if args.command == "status":
+            show_status()
+        elif args.command in ("boost", "auto"):
+            if not BOOST.exists():
+                raise OSError("The x571li_boost kernel module must be loaded first.")
+            seconds = args.seconds if args.command == "boost" else 0
+            BOOST.write_text(f"{seconds}\n")
+            if seconds:
+                print(f"Both fans set to full speed for {seconds} seconds.")
+            else:
+                print("Fan control returned to automatic.")
+        else:
+            if not PROFILE.exists():
+                raise OSError("The x571li_fan kernel module must be loaded first.")
+            PROFILE.write_text(args.command + "\n")
+            print(f"Cooling profile: {PROFILE.read_text().strip()}")
+    except PermissionError:
+        parser.exit(1, "Fan control changes require sudo.\n")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"x571fan: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

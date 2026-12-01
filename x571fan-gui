@@ -1,0 +1,148 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Desktop controls for the ASUS VivoBook X571LI."""
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+CONTROL = Path("/sys/devices/platform/x571li-boost")
+THERMAL = Path("/sys/class/thermal")
+MODES = {"silence": "Silence", "auto": "Auto", "performance": "Performance"}
+
+STYLES = b"""
+.fan-panel { padding: 28px; }
+.mode-picker button { min-height: 40px; padding: 4px 16px; }
+.mode-picker button.selected { background: #245a5d; color: white; font-weight: bold; }
+.temperature { font-size: 32px; font-weight: bold; }
+"""
+
+
+class FanControl(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="com.asusx571.FanControl")
+        self.pending = None
+        self.window = None
+        self.sensors = None
+
+    def do_activate(self):
+        if self.window is not None:
+            self.window.present()
+            return
+
+        css = Gtk.CssProvider()
+        css.load_from_data(STYLES)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        self.window = Gtk.ApplicationWindow(application=self, title="Fan Control")
+        self.window.set_default_size(470, 232)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        panel.add_css_class("fan-panel")
+        self.window.set_child(panel)
+
+        self.temperature = Gtk.Label(xalign=0)
+        self.temperature.add_css_class("temperature")
+        panel.append(self.temperature)
+        self.state = Gtk.Label(xalign=0, wrap=True)
+        self.state.add_css_class("dim-label")
+        panel.append(self.state)
+
+        picker = Gtk.Box(spacing=6, homogeneous=True)
+        picker.add_css_class("mode-picker")
+        panel.append(picker)
+        self.buttons = {}
+        descriptions = {
+            "silence": "Fans stop below 60 °C when it is safe.",
+            "auto": "The laptop decides when and how fast the fans run.",
+            "performance": "Both fans run at full speed.",
+        }
+        for mode, label in MODES.items():
+            button = Gtk.Button(label=label)
+            button.set_tooltip_text(descriptions[mode])
+            button.connect("clicked", self.change_mode, mode)
+            picker.append(button)
+            self.buttons[mode] = button
+
+        self.feedback = Gtk.Label(xalign=0, wrap=True)
+        self.feedback.set_visible(False)
+        panel.append(self.feedback)
+        self.refresh()
+        GLib.timeout_add_seconds(1, self.refresh)
+        self.window.present()
+
+    def current_temperature(self):
+        try:
+            if self.sensors is None:
+                self.sensors = [
+                    p / "temp" for p in THERMAL.glob("thermal_zone*")
+                    if (p / "type").read_text().strip() in ("x86_pkg_temp", "acpitz")
+                ]
+            return max(int(sensor.read_text()) for sensor in self.sensors) / 1000
+        except (OSError, ValueError):
+            self.sensors = None
+            return None
+
+    def refresh(self):
+        temp = self.current_temperature()
+        self.temperature.set_text("Temperature unavailable" if temp is None else f"{temp:.0f} °C")
+        try:
+            mode = (CONTROL / "fan_mode").read_text().strip()
+            duty = int((CONTROL / "fan_duty").read_text())
+            state = {
+                -2: "Restoring firmware control",
+                -1: "Firmware is controlling both fans",
+                0: "Both fans are stopped",
+                102: "Both fans are running quietly",
+                255: "Both fans are running at full speed",
+            }.get(duty, "Fans are changing speed")
+        except (OSError, ValueError):
+            mode = None
+            state = "Fan driver unavailable"
+        self.state.set_text(state)
+        for name, button in self.buttons.items():
+            if mode == name:
+                button.add_css_class("selected")
+            else:
+                button.remove_css_class("selected")
+            button.set_sensitive(mode is not None and self.pending is None)
+        return GLib.SOURCE_CONTINUE
+
+    def message(self, text):
+        self.feedback.set_text(text)
+        self.feedback.set_visible(bool(text))
+
+    def change_mode(self, _button, mode):
+        self.message("")
+        try:
+            self.pending = Gio.Subprocess.new(
+                ["/usr/bin/pkexec", "/usr/local/libexec/x571fan-mode", mode],
+                Gio.SubprocessFlags.STDERR_PIPE,
+            )
+        except GLib.Error as error:
+            self.message(error.message)
+            return
+        self.refresh()
+        self.pending.communicate_utf8_async(None, None, self.on_mode_changed)
+
+    def on_mode_changed(self, process, result):
+        try:
+            _, _, error = process.communicate_utf8_finish(result)
+            if not process.get_successful():
+                detail = error.strip() if error else "Fan mode could not be changed."
+                if process.get_if_exited() and process.get_exit_status() in (126, 127):
+                    detail = "Authorization was cancelled or denied."
+                self.message(detail)
+        except GLib.Error as error:
+            self.message(error.message)
+        finally:
+            self.pending = None
+            self.refresh()
+
+
+if __name__ == "__main__":
+    raise SystemExit(FanControl().run())

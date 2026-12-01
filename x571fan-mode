@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+if [ "$#" -ne 1 ]; then
+    exit 2
+fi
+case "$1" in
+    silence|auto|performance) ;;
+    *) exit 2 ;;
+esac
+printf '%s\n' "$1" > /sys/devices/platform/x571li-boost/fan_mode

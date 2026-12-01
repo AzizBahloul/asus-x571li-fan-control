@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Fan Control
+Comment=Choose a cooling mode for this ASUS VivoBook
+Exec=/usr/local/bin/x571fan-gui
+Icon=preferences-system-symbolic
+Terminal=false
+Categories=System;
+StartupNotify=true
