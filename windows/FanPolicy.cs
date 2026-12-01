@@ -43,7 +43,7 @@ internal sealed class FanPolicy
             return 0;
         }
         aboveSince ??= now;
-        cooling = now - aboveSince.Value >= 10_000;
+        cooling = now - aboveSince.Value >= 20_000;
         return cooling ? 102 : 0;
     }
 }

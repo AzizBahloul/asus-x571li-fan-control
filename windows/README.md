@@ -42,7 +42,7 @@ The setup file includes the .NET runtime. The service loads ASUS's signed librar
 | Mode | Behavior |
 | --- | --- |
 | **Silence** | Uses the warmer CPU or GPU reading. It requests fan stop below 60 °C, quiet speed from 60 °C up to 70 °C, and firmware control at 70 °C or if either reading is unavailable. |
-| **Auto** | Starts both fans at quiet speed after 10 continuous seconds above 70 °C. It keeps them running until the temperature falls below 65 °C and uses full speed immediately at 80 °C. |
+| **Auto** | Starts both fans at quiet speed after 20 continuous seconds above 70 °C. It keeps them running until the temperature falls below 65 °C and uses full speed immediately at 80 °C. |
 | **Performance** | Requests full speed on both fans regardless of temperature. |
 
 Auto and Silence need CPU and GPU temperature readings. If either reading is unavailable, firmware takes control. The selection stays active after closing the window. The service restores firmware control on suspend, shutdown, and service stop. Windows is configured to restart the service after a crash, and the service starts under firmware control. Select **Auto** in the app to enable the delay again. Uninstall from **Settings → Apps → Installed apps**.
