@@ -4,6 +4,10 @@ A Linux desktop app and command-line tool for both fans in the ASUS VivoBook X57
 
 Tested on **Zorin OS 18.1**, kernel **7.0.0-44-generic**, and BIOS **X571LI.311**. Both drivers check the board and BIOS before they access the controller. Support for other models and BIOS versions is unverified.
 
+## Windows preview
+
+A separate x64 Windows desktop app and EXE installer are available as a preview. [Windows setup and compatibility](windows/README.md)
+
 ## Modes
 
 | Mode | Behavior |

@@ -8,3 +8,7 @@ modules.order
 
 __pycache__/
 *.py[cod]
+
+windows/bin/
+windows/obj/
+windows/dist/
