@@ -103,7 +103,7 @@ internal sealed class AsusFans : IFans
         if (!string.Equals(bios?.GetValue("BaseBoardManufacturer") as string, "ASUSTeK COMPUTER INC.", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(bios?.GetValue("BaseBoardProduct") as string, "X571LI", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(bios?.GetValue("BIOSVersion") as string, "X571LI.311", StringComparison.OrdinalIgnoreCase))
-            throw new PlatformNotSupportedException("This build requires an ASUS X571LI with BIOS X571LI.311.");
+            throw new LocalizedHardwareException("unsupported");
 
         string store = Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository");
         string? path = Directory.EnumerateDirectories(store, "asussci*.inf_amd64_*")
@@ -115,7 +115,7 @@ internal sealed class AsusFans : IFans
             .ThenByDescending(File.GetLastWriteTimeUtc)
             .FirstOrDefault();
         if (path is null)
-            throw new InvalidOperationException("Install ASUS System Control Interface and MyASUS for the X571LI.");
+            throw new LocalizedHardwareException("asus_missing");
 
         library = VendorLibrary.Open(path, "ASUSTeK");
         Action0? cleanup = null;
@@ -132,7 +132,7 @@ internal sealed class AsusFans : IFans
             VendorLibrary.Export<Action0>(library, "InitializeWinIo")();
             cleanup = shutdown;
             if (fanCount() != 2)
-                throw new InvalidOperationException("The ASUS driver did not report two fans. Check MyASUS and ASUS System Analysis.");
+                throw new LocalizedHardwareException("fan_count");
             SetDuty(null);
         }
         catch

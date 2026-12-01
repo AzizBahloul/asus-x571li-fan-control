@@ -65,6 +65,7 @@ depmod "$kernel"
 
 install -D -m 0755 x571fan /usr/local/bin/x571fan
 install -D -m 0755 x571fan-gui /usr/local/bin/x571fan-gui
+install -D -m 0644 translations.json /usr/local/share/x571fan/translations.json
 install -D -m 0755 x571fan-mode /usr/local/libexec/x571fan-mode
 install -D -m 0644 com.asusx571.FanControl.desktop /usr/local/share/applications/com.asusx571.FanControl.desktop
 install -D -m 0644 com.asusx571.FanControl.policy /usr/share/polkit-1/actions/com.asusx571.FanControl.policy

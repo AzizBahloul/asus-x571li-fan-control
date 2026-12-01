@@ -4,7 +4,11 @@
 <policyconfig>
   <action id="com.asusx571.FanControl.SetMode">
     <description>Change the laptop fan mode</description>
+    <description xml:lang="fr">Changer le mode de ventilation de l’ordinateur</description>
+    <description xml:lang="ar">تغيير وضع مراوح الحاسوب</description>
     <message>Authenticate to change the laptop fan mode</message>
+    <message xml:lang="fr">Authentifiez-vous pour changer le mode de ventilation</message>
+    <message xml:lang="ar">أكّد هويتك لتغيير وضع المراوح</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

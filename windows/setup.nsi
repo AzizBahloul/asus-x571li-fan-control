@@ -10,10 +10,10 @@ OutFile "${OUTPUT_FILE}"
 InstallDir "$PROGRAMFILES64\ASUS X571LI Fan Control"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-VIProductVersion "0.1.0.0"
+VIProductVersion "0.1.1.0"
 VIAddVersionKey "ProductName" "${Product}"
 VIAddVersionKey "FileDescription" "${Product} installer"
-VIAddVersionKey "FileVersion" "0.1.0"
+VIAddVersionKey "FileVersion" "0.1.1"
 VIAddVersionKey "LegalCopyright" "GPL-2.0-only"
 
 Page instfiles
@@ -83,7 +83,7 @@ service_started:
     CreateDirectory "$SMPROGRAMS\${Product}"
     CreateShortcut "$SMPROGRAMS\${Product}\${Product}.lnk" "$INSTDIR\AsusX571Fan.exe"
     WriteRegStr HKLM "${UninstallKey}" "DisplayName" "${Product}"
-    WriteRegStr HKLM "${UninstallKey}" "DisplayVersion" "0.1.0"
+    WriteRegStr HKLM "${UninstallKey}" "DisplayVersion" "0.1.1"
     WriteRegStr HKLM "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKLM "${UninstallKey}" "NoModify" 1
     WriteRegDWORD HKLM "${UninstallKey}" "NoRepair" 1

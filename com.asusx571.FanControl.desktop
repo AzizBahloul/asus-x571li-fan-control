@@ -1,7 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Fan Control
+Name[fr]=Contrôle des ventilateurs
+Name[ar]=التحكم في المراوح
 Comment=Choose a cooling mode for this ASUS VivoBook
+Comment[fr]=Choisir un mode de ventilation pour cet ASUS VivoBook
+Comment[ar]=اختر وضع تبريد لجهاز ASUS VivoBook
 Exec=/usr/local/bin/x571fan-gui
 Icon=preferences-system-symbolic
 Terminal=false

@@ -14,8 +14,9 @@ internal sealed record FanStatus(FanMode Mode, int? Duty, int? Cpu, int? Gpu,
 internal sealed class FanController : IDisposable
 {
     private readonly object gate = new();
+    private readonly FanPolicy policy = new();
     private IFans? device;
-    private FanStatus status = new(FanMode.Auto, null, null, null, null, null, false, "Waiting for the ASUS driver.");
+    private FanStatus status = new(FanMode.Firmware, null, null, null, null, null, false, "waiting_driver");
     private FanMode mode;
     private int? duty;
     private long retryAfter;
@@ -37,17 +38,21 @@ internal sealed class FanController : IDisposable
                 catch (Exception ex)
                 {
                     retryAfter = Environment.TickCount64 + 15000;
-                    return status = status with { Message = ex.Message };
+                    return status = status with { Message = ex is LocalizedHardwareException localized ? localized.MessageKey : "driver_missing" };
                 }
             }
 
-            if (selection is FanMode requested)
+            if (selection is FanMode requested && requested != mode)
+            {
+                policy.Reset();
                 mode = requested;
+            }
             try
             {
                 int? cpu = device.CpuTemperature();
-                int? gpu = mode == FanMode.Silence ? device.GpuTemperature() : null;
-                int? target = FanPolicy.Duty(mode, cpu, gpu);
+                bool needsBothTemperatures = mode is FanMode.Silence or FanMode.Auto;
+                int? gpu = needsBothTemperatures ? device.GpuTemperature() : null;
+                int? target = policy.Duty(mode, cpu, gpu, Environment.TickCount64);
                 if (target != duty)
                 {
                     device.SetDuty(target);
@@ -62,23 +67,24 @@ internal sealed class FanController : IDisposable
                     nextRpm = Environment.TickCount64 + 1000;
                 }
 
-                string? message = mode == FanMode.Silence && (cpu is null || gpu is null)
-                    ? "Firmware control is active because a temperature sensor is unavailable." : null;
+                string? message = needsBothTemperatures && (cpu is null || gpu is null)
+                    ? "sensor_fallback" : null;
                 return status = new(mode, duty, cpu, gpu, first, second, true, message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 if (!TryAuto())
-                    return status = new(FanMode.Auto, null, null, null, null, null, false,
-                        "Recovering firmware control after a driver error.");
-                return status = new(FanMode.Auto, null, null, null, null, null, true, ex.Message);
+                    return status = new(FanMode.Firmware, null, null, null, null, null, false,
+                        "restoring");
+                return status = new(FanMode.Firmware, null, null, null, null, null, true, "change_failed");
             }
         }
     }
 
     private bool TryAuto()
     {
-        mode = FanMode.Auto;
+        mode = FanMode.Firmware;
+        policy.Reset();
         if (device is null)
             return true;
         try

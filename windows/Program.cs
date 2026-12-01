@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO.Pipes;
 using System.ServiceProcess;
 using System.Text.Json;
+using static AsusX571Fan.Localization;
 
 namespace AsusX571Fan;
 
@@ -33,7 +34,12 @@ internal sealed class FanWindow : Form
 
     internal FanWindow()
     {
-        Text = "ASUS X571LI Fan Control";
+        Text = Localization.Text("title") + " · ASUS X571LI";
+        if (IsRightToLeft)
+        {
+            RightToLeft = RightToLeft.Yes;
+            RightToLeftLayout = true;
+        }
         ClientSize = new Size(490, 245);
         MinimumSize = new Size(490, 245);
         StartPosition = FormStartPosition.CenterScreen;
@@ -44,20 +50,20 @@ internal sealed class FanWindow : Form
             Padding = new Padding(22), AutoScroll = true
         };
         Controls.Add(layout);
-        temperature.Text = "– °C";
+        temperature.Text = Localization.Text("temperature", "–");
         layout.Controls.Add(temperature);
         var picker = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 8) };
         layout.Controls.Add(picker);
         foreach (FanMode mode in new[] { FanMode.Silence, FanMode.Auto, FanMode.Performance })
         {
-            var button = new Button { Text = mode.ToString(), Width = 127, Height = 42, Enabled = false };
+            var button = new Button { Text = Localization.Text(mode.ToString().ToLowerInvariant()), Width = 127, Height = 42, Enabled = false };
             button.Click += async (_, _) => await Poll(mode);
             buttons[mode] = button;
             picker.Controls.Add(button);
         }
         layout.Controls.Add(state);
         layout.Controls.Add(speeds);
-        state.Text = "Connecting to the fan service…";
+        state.Text = Localization.Text("service_connect");
         Shown += async (_, _) => { refresh.Start(); await Poll(); };
         refresh.Tick += async (_, _) => await Poll();
         FormClosed += (_, _) => refresh.Dispose();
@@ -86,8 +92,8 @@ internal sealed class FanWindow : Form
         catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException or JsonException)
         {
             if (!IsDisposed)
-                ShowStatus(new(FanMode.Auto, null, null, null, null, null, false,
-                    "Fan service unavailable. Check that ASUS X571LI Fan Control is installed and running."));
+                ShowStatus(new(FanMode.Firmware, null, null, null, null, null, false,
+                    "service_unavailable"));
         }
         finally { busy = false; }
 
@@ -101,20 +107,23 @@ internal sealed class FanWindow : Form
     private void ShowStatus(FanStatus value)
     {
         int? hottest = value.Cpu is int cpu && value.Gpu is int gpu ? Math.Max(cpu, gpu) : value.Cpu;
-        temperature.Text = hottest is int temp ? $"{temp} °C" : "– °C";
-        state.Text = value.Message ?? (value.Duty switch
+        temperature.Text = Localization.Text("temperature", hottest is int temp ? temp : "–");
+        state.Text = Localization.Text(value.Message ?? (value.Duty switch
         {
-            0 => "Both fans set to stop",
-            102 => "Both fans set to quiet speed",
-            255 => "Both fans set to full speed",
-            _ => "Firmware is controlling both fans"
-        });
-        static string Rpm(int? reading) => reading is int value ? $"{value} RPM" : "—";
-        speeds.Text = $"Fan 1  {Rpm(value.Fan1)}       Fan 2  {Rpm(value.Fan2)}";
+            0 when value.Mode == FanMode.Auto => "auto_wait",
+            0 => "stopped",
+            102 => "quiet",
+            255 => "full",
+            _ when value.Mode == FanMode.Firmware => "firmware_default",
+            _ => "firmware"
+        }));
+        static string Rpm(int? reading) => reading is int value ? Localization.Text("rpm", value) : "—";
+        speeds.Text = Localization.Text("fan_readings", Rpm(value.Fan1), Rpm(value.Fan2));
         foreach (var (mode, button) in buttons)
         {
             button.Enabled = value.Available;
-            bool selected = value.Available && value.Mode == mode;
+            bool selected = value.Available &&
+                (value.Mode == mode || (value.Mode == FanMode.Firmware && mode == FanMode.Auto));
             button.BackColor = selected ? Color.FromArgb(36, 90, 93) : SystemColors.Control;
             button.ForeColor = selected ? Color.White : SystemColors.ControlText;
             button.UseVisualStyleBackColor = !selected;

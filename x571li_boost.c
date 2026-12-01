@@ -37,11 +37,15 @@
 #define SILENCE_START_TEMP 60000
 #define SILENCE_FIRMWARE_TEMP 70000
 #define SILENCE_DUTY 102
+#define AUTO_START_TEMP 70000
+#define AUTO_STOP_TEMP 65000
+#define AUTO_URGENT_TEMP 80000
+#define AUTO_DELAY (10 * HZ)
 #define EC_TEMP_FIELD "\\_SB.PCI0.LPCB.EC0.CTMP"
 
-enum fan_mode { FAN_AUTO, FAN_SILENCE, FAN_PERFORMANCE };
+enum fan_mode { FAN_FIRMWARE, FAN_AUTO, FAN_SILENCE, FAN_PERFORMANCE };
 
-static const char *const mode_names[] = { "auto", "silence", "performance" };
+static const char *const mode_names[] = { "firmware", "auto", "silence", "performance" };
 
 static DEFINE_MUTEX(mailbox_lock);
 static struct platform_device *boost_device;
@@ -51,6 +55,8 @@ static bool timed_boost;
 static bool suspended;
 static enum fan_mode selected_mode;
 static int applied_duty = -1;
+static bool auto_above_threshold, auto_cooling;
+static unsigned long auto_started_at;
 
 static int wait_status(u8 mask, bool set)
 {
@@ -179,13 +185,13 @@ static int set_duty_locked(u8 duty)
 	return ret;
 }
 
-static int silence_duty(void)
+static int monitored_temperature(void)
 {
 	struct thermal_zone_device *zone;
 	struct pci_dev *gpu;
 	unsigned long long controller_temp;
 	bool gpu_off;
-	int package_temp, hottest;
+	int package_temp;
 
 	/* With the discrete GPU powered, its temperature belongs to firmware. */
 	gpu = pci_get_domain_bus_and_slot(0, 1, PCI_DEVFN(0, 0));
@@ -204,15 +210,45 @@ static int silence_duty(void)
 	    !controller_temp || controller_temp > 110)
 		return -1;
 
-	hottest = max(package_temp, (int)controller_temp * 1000);
-	if (hottest >= SILENCE_FIRMWARE_TEMP)
+	return max(package_temp, (int)controller_temp * 1000);
+}
+
+static void reset_auto(void)
+{
+	auto_above_threshold = false;
+	auto_cooling = false;
+}
+
+static int auto_duty(int temperature, unsigned long now)
+{
+	if (temperature < 0) {
+		reset_auto();
 		return -1;
-	return hottest < SILENCE_START_TEMP ? 0 : SILENCE_DUTY;
+	}
+	if (temperature >= AUTO_URGENT_TEMP) {
+		auto_cooling = true;
+		return FULL_DUTY;
+	}
+	if (temperature < AUTO_STOP_TEMP)
+		auto_cooling = false;
+	if (auto_cooling)
+		return SILENCE_DUTY;
+	if (temperature <= AUTO_START_TEMP) {
+		auto_above_threshold = false;
+		return 0;
+	}
+	if (!auto_above_threshold) {
+		auto_started_at = now;
+		auto_above_threshold = true;
+	}
+	if (time_after_eq(now, auto_started_at + AUTO_DELAY))
+		auto_cooling = true;
+	return auto_cooling ? SILENCE_DUTY : 0;
 }
 
 static int apply_mode_locked(void)
 {
-	int duty, ret;
+	int duty, temperature, ret;
 
 	if (suspended)
 		return -EBUSY;
@@ -222,18 +258,23 @@ static int apply_mode_locked(void)
 
 	if (timed_boost || selected_mode == FAN_PERFORMANCE)
 		duty = FULL_DUTY;
-	else if (selected_mode == FAN_SILENCE)
-		duty = silence_duty();
-	else
+	else if (selected_mode == FAN_AUTO)
+		duty = auto_duty(monitored_temperature(), jiffies);
+	else if (selected_mode == FAN_SILENCE) {
+		temperature = monitored_temperature();
+		duty = temperature < 0 || temperature >= SILENCE_FIRMWARE_TEMP ? -1 :
+			temperature < SILENCE_START_TEMP ? 0 : SILENCE_DUTY;
+	} else
 		duty = -1;
 
 	ret = duty < 0 ? restore_auto_locked() : set_duty_locked(duty);
 	if (ret) {
 		timed_boost = false;
-		selected_mode = FAN_AUTO;
+		selected_mode = FAN_FIRMWARE;
+		reset_auto();
 		if (restore_auto_locked())
 			mod_delayed_work(system_wq, &fan_work, 1);
-	} else if (selected_mode == FAN_SILENCE) {
+	} else if (selected_mode == FAN_SILENCE || selected_mode == FAN_AUTO) {
 		mod_delayed_work(system_wq, &fan_work, max(1, HZ / 4));
 	} else if (timed_boost) {
 		mod_delayed_work(system_wq, &fan_work,
@@ -260,7 +301,7 @@ static ssize_t boost_seconds_show(struct device *dev,
 
 	mutex_lock(&mailbox_lock);
 	now = jiffies;
-	restoring = (selected_mode == FAN_AUTO && override_active && !timed_boost) ||
+	restoring = (selected_mode == FAN_FIRMWARE && override_active && !timed_boost) ||
 		    (timed_boost && !time_before(now, expires_at));
 	if (timed_boost && !restoring)
 		remaining = DIV_ROUND_UP(expires_at - now, HZ);
@@ -288,7 +329,8 @@ static ssize_t boost_seconds_store(struct device *dev,
 	if (suspended) {
 		ret = -EBUSY;
 	} else {
-		selected_mode = FAN_AUTO;
+		selected_mode = FAN_FIRMWARE;
+		reset_auto();
 		timed_boost = seconds != 0;
 		expires_at = jiffies + seconds * HZ;
 		ret = apply_mode_locked();
@@ -323,6 +365,8 @@ static ssize_t fan_mode_store(struct device *dev, struct device_attribute *attr,
 	if (suspended) {
 		ret = -EBUSY;
 	} else {
+		if (selected_mode != mode)
+			reset_auto();
 		selected_mode = mode;
 		timed_boost = false;
 		ret = apply_mode_locked();
@@ -359,7 +403,8 @@ static int pause_fans(void)
 	int ret;
 
 	mutex_lock(&mailbox_lock);
-	selected_mode = FAN_AUTO;
+	selected_mode = FAN_FIRMWARE;
+	reset_auto();
 	timed_boost = false;
 	ret = apply_mode_locked();
 	suspended = ret == 0;

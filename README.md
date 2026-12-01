@@ -13,10 +13,12 @@ A separate x64 Windows desktop app and EXE installer are available as a preview.
 | Mode | Behavior |
 | --- | --- |
 | **Silence** | Stops both fans below 60 °C and starts them at quiet speed at 60 °C. Firmware takes over at 70 °C, when the discrete GPU powers up, or if a required sensor is unavailable. |
-| **Auto** | Gives the laptop firmware control of both fans. |
+| **Auto** | Starts both fans at quiet speed after 10 continuous seconds above 70 °C. It keeps them running until the temperature falls below 65 °C and uses full speed immediately at 80 °C. |
 | **Performance** | Runs both fans at full speed regardless of temperature. |
 
-The app shows the temperature and what the fans are doing. Your selection continues after you close the window. The driver restores Auto before suspend and starts in Auto after reboot.
+The app shows the temperature and what the fans are doing. Your selection continues after you close the window. Auto gives control back to firmware if the discrete GPU powers up or a required temperature cannot be read. The driver restores firmware control before suspend and starts under firmware control after reboot. Select **Auto** in the app to enable the delay again.
+
+The desktop app follows the system display language in English, French, or Arabic. Other languages fall back to English. Reopen the app after changing the system language.
 
 ## Install on Zorin or Ubuntu
 
