@@ -37,7 +37,7 @@ unsupported:
 FunctionEnd
 
 !macro StopService
-    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference = 'Stop'; $$s = Get-Service ${Service} -ErrorAction SilentlyContinue; if ($$s -and $$s.Status -ne 'Stopped') { $$s.Stop(); $$s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) }"`
+    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference = 'Stop'; $$s = Get-Service ${Service} -ErrorAction SilentlyContinue; if ($$s -and $$s.Status -ne 'Stopped') { $$s.Stop(); $$s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) }; exit 0"`
     Pop $0
     Pop $1
     StrCmp $0 0 +3
